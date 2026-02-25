@@ -59,6 +59,21 @@ export class User {
   @Column({ nullable: true })
   revocationReason: string;
 
+  @Column({ nullable: true })
+  walletAddress: string;
+
+  @Column({ nullable: true })
+  avatarUrl: string;
+
+  @Column({ type: 'int', default: 1 })
+  level: number;
+
+  @Column({ default: false })
+  isOnline: boolean;
+
+  @Column({ type: 'timestamp', nullable: true })
+  lastSeenAt: Date;
+
   @OneToOne(() => Patient, (patient) => patient.user, { nullable: true })
   patientProfile: Patient;
 

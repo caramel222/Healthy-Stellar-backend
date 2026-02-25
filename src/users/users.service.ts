@@ -12,6 +12,7 @@ import { Patient } from './entities/patient.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { UserSearchResult } from './dto/search-user.dto';
 import { MedicalRole, UserStatus } from './enums/medical-role.enum';
 
 @Injectable()
@@ -122,6 +123,71 @@ export class UsersService {
 
   async findByEmail(email: string): Promise<User> {
     return this.usersRepository.findOne({ where: { email } });
+  }
+
+  async searchUsers(query: string): Promise<UserSearchResult[]> {
+    const searchQuery = `%${query.toLowerCase()}%`;
+    
+    const users = await this.usersRepository
+      .createQueryBuilder('user')
+      .select([
+        'user.id',
+        'user.email',
+        'user.firstName',
+        'user.lastName',
+        'user.avatarUrl',
+        'user.level',
+        'user.isOnline',
+        'user.walletAddress'
+      ])
+      .where('user.status = :status', { status: UserStatus.ACTIVE })
+      .andWhere(
+        '(LOWER(user.email) ILIKE :query OR LOWER(user.firstName) ILIKE :query OR LOWER(user.lastName) ILIKE :query OR LOWER(user.walletAddress) ILIKE :query)',
+        { query: searchQuery }
+      )
+      .orderBy('user.isOnline', 'DESC')
+      .addOrderBy('user.level', 'DESC')
+      .limit(20)
+      .getMany();
+
+    return users.map(user => ({
+      id: user.id,
+      username: user.email,
+      avatarUrl: user.avatarUrl,
+      level: user.level,
+      isOnline: user.isOnline,
+      walletAddress: user.walletAddress,
+      relevanceScore: this.calculateRelevanceScore(query, user)
+    })).sort((a, b) => b.relevanceScore - a.relevanceScore);
+  }
+
+  private calculateRelevanceScore(query: string, user: User): number {
+    const lowerQuery = query.toLowerCase();
+    let score = 0;
+
+    // Exact matches get highest score
+    if (user.email.toLowerCase() === lowerQuery) score += 100;
+    if (user.walletAddress?.toLowerCase() === lowerQuery) score += 100;
+    
+    // Prefix matches
+    if (user.email.toLowerCase().startsWith(lowerQuery)) score += 50;
+    if (user.firstName?.toLowerCase().startsWith(lowerQuery)) score += 40;
+    if (user.lastName?.toLowerCase().startsWith(lowerQuery)) score += 40;
+    if (user.walletAddress?.toLowerCase().startsWith(lowerQuery)) score += 30;
+    
+    // Contains matches
+    if (user.email.toLowerCase().includes(lowerQuery)) score += 20;
+    if (user.firstName?.toLowerCase().includes(lowerQuery)) score += 15;
+    if (user.lastName?.toLowerCase().includes(lowerQuery)) score += 15;
+    if (user.walletAddress?.toLowerCase().includes(lowerQuery)) score += 10;
+    
+    // Boost for online users
+    if (user.isOnline) score += 5;
+    
+    // Boost for higher level users
+    score += user.level;
+    
+    return score;
   }
 
   private async generateUniqueMRN(): Promise<string> {
